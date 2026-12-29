@@ -22,6 +22,8 @@ button:disabled{opacity:.6}
 .bar{height:10px;background:#d5e3f3;border-radius:9px;margin:5px 0 2px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#34be52;transition:width .3s}
 #end{position:fixed;left:24px;right:24px;top:30%;display:none;background:#fff;color:#245189;border-radius:24px;padding:22px;text-align:center;box-shadow:0 12px 40px #0006}
 #end.on{display:block}#end h2{margin:0}#end button{background:#245189;color:#fff}
+#city{position:fixed;top:45.3%;left:50%;transform:translateX(-50%);font-size:15px;padding:7px 18px;white-space:nowrap}
+#splash~#city{z-index:1}
 @media(prefers-reduced-motion:reduce){.dots i{animation:none}}
 </style></head><body>
 <div id="splash">
@@ -34,6 +36,7 @@ button:disabled{opacity:.6}
 <div id="top"><div class="chip">Уровень <b id="lvl">1</b></div>
  <div class="chip grow"><span id="stage">Росток</span><div class="bar"><i id="fill"></i></div><small id="count"></small></div>
  <div class="chip">Ходы <b id="moves">22</b></div></div>
+<button id="city"></button>
 <div id="end" role="dialog" aria-live="polite"><h2 id="endTitle"></h2><p id="endText"></p><button id="next"></button></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
@@ -67,6 +70,8 @@ composer.addPass(new UnrealBloomPass(new THREE.Vector2(256,256),.22,.5,.92));
 composer.addPass(new OutputPass());
 const N=7, NAMES=['Red','Blue','Green','Yellow','Purple'], STAGES=['Росток','Листья','Бутон','Цветок'];
 const $=id=>document.getElementById(id);
+const CITIES=[['City_Munich','Мюнхен'],['City_Warsaw','Варшава'],['City_Prague','Прага'],['City_Vienna','Вена'],['City_Passau','Пассау'],['City_FreyungGrafenau','Фрайунг-Графенау']];
+const marks={}; const city=()=>CITIES[(level-1)%CITIES.length];
 const board=new THREE.Group(); camera.add(board); scene.add(camera);
 const templates=[], plants=[]; let grid=[], cell=1, level=1, moves=22, got=0, goal=60, stage=0, busy=true, ready=false;
 const dying=[];
@@ -101,6 +106,7 @@ function showPlant(){
   plants.forEach((p,i)=>{p.visible=i===stage; p.position.set(0,.03,.15)}); plants[stage].userData.t=0;
 }
 function hud(){
+  $('city').textContent='📍 '+city()[1]; for(const k in marks) marks[k].visible=k===city()[0];
   $('lvl').textContent=level; $('moves').textContent=moves; $('stage').textContent=STAGES[stage];
   $('fill').style.width=Math.min(100,got/goal*100)+'%'; $('count').textContent=Math.min(got,goal)+' / '+goal;
 }
@@ -113,7 +119,7 @@ function finish(win){
   busy=true;
   $('endTitle').textContent=win?'Цветок вырос!':'Ходы закончились';
   $('endText').textContent=win?'Осталось ходов: '+moves:'Собрано '+got+' из '+goal;
-  $('next').textContent=win?'Следующий уровень':'Ещё раз';
+  $('next').textContent=win?'Дальше: '+CITIES[level%CITIES.length][1]:'Ещё раз';
   $('next').onclick=()=>{if(win) level++; newLevel()};
   setTimeout(()=>$('end').classList.add('on'),700);
 }
@@ -135,8 +141,10 @@ function tap(c,r){
   if(got>=goal) finish(true); else if(moves===0) finish(false);
   return true;
 }
-const bytes=Uint8Array.from(atob('__GLB__'),ch=>ch.charCodeAt(0));
-new GLTFLoader().parse(bytes.buffer,'',gltf=>{
+const decode=t=>Uint8Array.from(atob(t),ch=>ch.charCodeAt(0)).buffer;
+new GLTFLoader().parse(decode('__CITIES__'),'',g=>{for(const o of [...g.scene.children]){
+  o.position.set(0,0,-1.15); o.scale.setScalar(1.05); o.traverse(m=>{if(m.isMesh)m.castShadow=m.receiveShadow=true}); marks[o.name]=o; scene.add(o)}
+new GLTFLoader().parse(decode('__GLB__'),'',gltf=>{
   scene.add(gltf.scene); gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true}});
   for(const o of [...gltf.scene.children]){
@@ -152,6 +160,9 @@ new GLTFLoader().parse(bytes.buffer,'',gltf=>{
   ready=true; newLevel(); busy=true;
   $('start').disabled=false; $('start').textContent='Играть';
 },e=>{$('start').textContent='Ошибка загрузки';console.error(e)});
+},e=>{$('start').textContent='Ошибка загрузки';console.error(e)});
+// для просмотра: тап по названию города открывает следующую локацию
+$('city').onclick=()=>{if(ready){level++; newLevel()}};
 $('start').onclick=()=>{$('splash').classList.add('off'); newLevel()};
 const ray=new THREE.Raycaster();
 renderer.domElement.addEventListener('pointerdown',e=>{
