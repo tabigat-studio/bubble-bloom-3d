@@ -1,0 +1,108 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bubble Bloom 3D</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#4f86c6;font-family:system-ui,sans-serif}
+canvas{display:block;touch-action:none}
+#splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:#fff;text-align:center;
+ background:linear-gradient(#3f78bd,#9cc3e8 55%,#e8c296);transition:opacity .7s;z-index:2}
+#splash.off{opacity:0;pointer-events:none}
+.studio{letter-spacing:.35em;font-size:13px;text-transform:uppercase}
+h1{margin:0;font-size:clamp(40px,13vw,76px);line-height:1.02;text-shadow:0 4px 0 #2a558c,0 10px 24px #0004}
+.dots{display:flex;gap:12px}.dots i{width:34px;height:34px;border-radius:50%;animation:hop 1.1s ease-in-out infinite;
+ box-shadow:inset -6px -8px 10px #0004,0 6px 10px #0003}
+.dots i::after{content:"";display:block;width:9px;height:9px;border-radius:50%;background:#fffc;margin:7px 0 0 8px}
+@keyframes hop{50%{transform:translateY(-16px)}}
+.slogan{font-weight:700;letter-spacing:.18em;font-size:14px}
+button{font:700 18px system-ui;border:0;border-radius:40px;padding:14px 34px;background:#fff;color:#245189;box-shadow:0 5px 0 #0003}
+button:disabled{opacity:.6}
+#hud{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:10px}
+#hud button{font-size:15px;padding:11px 20px}
+@media(prefers-reduced-motion:reduce){.dots i{animation:none}}
+</style></head><body>
+<div id="splash">
+ <div class="studio">Tabigat Studio</div>
+ <h1>Bubble<br>Bloom 3D</h1>
+ <div class="dots"><i style="background:#e8343e"></i><i style="background:#2676f0;animation-delay:.12s"></i><i style="background:#34be52;animation-delay:.24s"></i><i style="background:#ffcc1e;animation-delay:.36s"></i><i style="background:#964cd6;animation-delay:.48s"></i></div>
+ <div class="slogan">PLAY · GROW · DISCOVER</div>
+ <button id="start" disabled>Загрузка…</button>
+</div>
+<div id="hud"><button id="grow">Вырастить</button><button id="home">Вид сначала</button></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+window.createImageBitmap = undefined; // текстуры через <img>
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {Reflector} from 'three/addons/objects/Reflector.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true; renderer.toneMapping=THREE.NeutralToneMapping;
+document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();
+const c=document.createElement('canvas'); c.width=2; c.height=256;
+const g=c.getContext('2d'), gr=g.createLinearGradient(0,0,0,256);
+gr.addColorStop(0,'#3f78bd'); gr.addColorStop(.55,'#a9cbea'); gr.addColorStop(1,'#e8c296'); g.fillStyle=gr; g.fillRect(0,0,2,256);
+scene.background=new THREE.CanvasTexture(c); scene.background.colorSpace=THREE.SRGBColorSpace;
+scene.environment=new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(),.04).texture;
+scene.environmentIntensity=.55;
+const sun=new THREE.DirectionalLight('#ffe2bd',2.6); sun.position.set(-5,8,6); sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024); Object.assign(sun.shadow.camera,{left:-5,right:5,top:6,bottom:-4}); sun.shadow.bias=-.001; sun.shadow.normalBias=.03;
+scene.add(sun, new THREE.HemisphereLight('#cfe4ff','#6b5a3a',.6));
+const camera=new THREE.PerspectiveCamera(35,1,.1,100), controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true; controls.enablePan=false; controls.maxPolarAngle=1.55;
+function home(){const d=Math.max(11,7.4/camera.aspect); controls.target.set(0,.7,.4); camera.position.set(.08*d,.95+.27*d,.4+.95*d); controls.minDistance=5; controls.maxDistance=d*1.5; controls.update()}
+const composer=new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene,camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(256,256),.22,.5,.92));
+composer.addPass(new OutputPass());
+function resize(){camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); composer.setSize(innerWidth,innerHeight)}
+addEventListener('resize',resize); resize(); home();
+const balls=[], plants=[]; let stage=-1;
+const bytes=Uint8Array.from(atob('__GLB__'),ch=>ch.charCodeAt(0));
+new GLTFLoader().parse(bytes.buffer,'',gltf=>{
+  scene.add(gltf.scene);
+  gltf.scene.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true}});
+  for(const o of [...gltf.scene.children]){
+    o.userData={y:o.position.y,s:o.scale.x,t:9};
+    if(o.name.startsWith('Ball_')) balls.push(o);
+    if(o.name.startsWith('Plant_')) plants.push(o);
+    if(o.name==='Pond_Water'){
+      o.visible=false;
+      const m=new Reflector(new THREE.CircleGeometry(.66,48),{textureWidth:512,textureHeight:512,color:0x7fa6b0,clipBias:.003});
+      m.rotation.x=-Math.PI/2; m.scale.y=.8; m.position.copy(o.position); m.position.y+=.012; scene.add(m);
+    }
+  }
+  plants.sort((a,b)=>a.name.localeCompare(b.name));
+  const b=document.getElementById('start'); b.disabled=false; b.textContent='Играть';
+},e=>{document.getElementById('start').textContent='Ошибка загрузки';console.error(e)});
+document.getElementById('start').onclick=()=>document.getElementById('splash').classList.add('off');
+document.getElementById('home').onclick=home;
+// одна грядка: росток → листья → бутон → цветок
+document.getElementById('grow').onclick=e=>{
+  stage=(stage+1)%5;
+  plants.forEach((p,i)=>{p.userData.home??=p.position.clone(); p.visible=stage===4||i===stage; p.position.copy(p.userData.home);
+    if(stage<4&&i===stage){p.position.set(0,p.userData.home.y,.15); p.userData.t=0}});
+  e.target.textContent=['Росток → дальше','Листья → дальше','Бутон → дальше','Цветок → все стадии','Вырастить'][stage];
+};
+const ray=new THREE.Raycaster(); let down;
+renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{
+  if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8) return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera);
+  const hit=ray.intersectObjects(balls,true)[0]; if(hit){let o=hit.object; while(!balls.includes(o)) o=o.parent; o.userData.t=0}
+});
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),.05);
+  for(const o of balls){const u=o.userData; u.t+=dt; const k=Math.max(0,1-u.t/.8);
+    o.position.y=u.y+Math.abs(Math.sin(u.t*9))*k*.6; o.traverse(m=>{if(m.isMesh){m.material.emissive.copy(m.material.color); m.material.emissiveIntensity=k*1.4}})}
+  for(const p of plants){const u=p.userData; u.t+=dt; const x=Math.min(1,u.t/.5); p.scale.setScalar(u.s*(x<1?.3+.7*x+Math.sin(x*Math.PI)*.18:1))}
+  controls.update(); composer.render();
+});
+</script></body></html>
