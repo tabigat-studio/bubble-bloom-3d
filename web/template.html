@@ -16,8 +16,12 @@ h1{margin:0;font-size:clamp(40px,13vw,76px);line-height:1.02;text-shadow:0 4px 0
 .slogan{font-weight:700;letter-spacing:.18em;font-size:14px}
 button{font:700 18px system-ui;border:0;border-radius:40px;padding:14px 34px;background:#fff;color:#245189;box-shadow:0 5px 0 #0003}
 button:disabled{opacity:.6}
-#hud{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:10px}
-#hud button{font-size:15px;padding:11px 20px}
+#top{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));display:flex;gap:8px;pointer-events:none}
+.chip{background:#fffffff0;color:#245189;border-radius:16px;padding:7px 12px;font-size:12px;text-align:center}
+.chip b{display:block;font-size:20px}.chip.grow{flex:1;font-weight:700}
+.bar{height:10px;background:#d5e3f3;border-radius:9px;margin:5px 0 2px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#34be52;transition:width .3s}
+#end{position:fixed;left:24px;right:24px;top:30%;display:none;background:#fff;color:#245189;border-radius:24px;padding:22px;text-align:center;box-shadow:0 12px 40px #0006}
+#end.on{display:block}#end h2{margin:0}#end button{background:#245189;color:#fff}
 @media(prefers-reduced-motion:reduce){.dots i{animation:none}}
 </style></head><body>
 <div id="splash">
@@ -27,13 +31,15 @@ button:disabled{opacity:.6}
  <div class="slogan">PLAY · GROW · DISCOVER</div>
  <button id="start" disabled>Загрузка…</button>
 </div>
-<div id="hud"><button id="grow">Вырастить</button><button id="home">Вид сначала</button></div>
+<div id="top"><div class="chip">Уровень <b id="lvl">1</b></div>
+ <div class="chip grow"><span id="stage">Росток</span><div class="bar"><i id="fill"></i></div><small id="count"></small></div>
+ <div class="chip">Ходы <b id="moves">22</b></div></div>
+<div id="end" role="dialog" aria-live="polite"><h2 id="endTitle"></h2><p id="endText"></p><button id="next"></button></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 window.createImageBitmap = undefined; // текстуры через <img>
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
@@ -54,55 +60,117 @@ scene.environmentIntensity=.55;
 const sun=new THREE.DirectionalLight('#ffe2bd',2.6); sun.position.set(-5,8,6); sun.castShadow=true;
 sun.shadow.mapSize.set(1024,1024); Object.assign(sun.shadow.camera,{left:-5,right:5,top:6,bottom:-4}); sun.shadow.bias=-.001; sun.shadow.normalBias=.03;
 scene.add(sun, new THREE.HemisphereLight('#cfe4ff','#6b5a3a',.6));
-const camera=new THREE.PerspectiveCamera(35,1,.1,100), controls=new OrbitControls(camera,renderer.domElement);
-controls.enableDamping=true; controls.enablePan=false; controls.maxPolarAngle=1.55;
-function home(){const d=Math.max(11,7.4/camera.aspect); controls.target.set(0,.7,.4); camera.position.set(.08*d,.95+.27*d,.4+.95*d); controls.minDistance=5; controls.maxDistance=d*1.5; controls.update()}
+const camera=new THREE.PerspectiveCamera(35,1,.1,100);
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(256,256),.22,.5,.92));
 composer.addPass(new OutputPass());
-function resize(){camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); composer.setSize(innerWidth,innerHeight)}
-addEventListener('resize',resize); resize(); home();
-const balls=[], plants=[]; let stage=-1;
+const N=7, NAMES=['Red','Blue','Green','Yellow','Purple'], STAGES=['Росток','Листья','Бутон','Цветок'];
+const $=id=>document.getElementById(id);
+const board=new THREE.Group(); camera.add(board); scene.add(camera);
+const templates=[], plants=[]; let grid=[], cell=1, level=1, moves=22, got=0, goal=60, stage=0, busy=true, ready=false;
+const dying=[];
+function layout(){
+  const w=innerWidth,h=innerHeight,asp=w/h; renderer.setSize(w,h); composer.setSize(w,h);
+  camera.aspect=asp; camera.updateProjectionMatrix();
+  const t=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  const d=Math.max(4.3/(2*t*.34), 4.7/(2*t*asp));
+  const dir=new THREE.Vector3(0,.27,.96).normalize(), up=new THREE.Vector3(0,.96,-.27).normalize();
+  const target=new THREE.Vector3(0,1.05,0).addScaledVector(up,-.44*d*t);
+  camera.position.copy(target).addScaledVector(dir,d); camera.lookAt(target);
+  const z=6, H=2*z*t, W=H*asp;
+  cell=Math.min(W*.96/N, H*.47/N);
+  board.position.set(0,-H/2+H*.03+cell*N/2,-z);
+}
+addEventListener('resize',layout); layout();
+const pos=(c,r)=>new THREE.Vector3((c-(N-1)/2)*cell,(r-(N-1)/2)*cell,0);
+function makeBall(c,r,fromRow){
+  const k=Math.random()*5|0, m=templates[k].clone(); m.material=templates[k].material; m.scale.setScalar(cell*.92);
+  m.position.copy(pos(c,fromRow??r)); m.userData={k,v:0,shake:0}; board.add(m); return m;
+}
+function group(c,r){
+  const k=grid[c][r].userData.k, seen=new Set([c+','+r]), list=[[c,r]];
+  for(let i=0;i<list.length;i++){const [x,y]=list[i];
+    for(const [a,b] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]])
+      if(a>=0&&a<N&&b>=0&&b<N&&!seen.has(a+','+b)&&grid[a][b].userData.k===k){seen.add(a+','+b); list.push([a,b])}}
+  return list;
+}
+const hasMove=()=>grid.some((col,c)=>col.some((_,r)=>group(c,r).length>1));
+function ensureMove(){while(!hasMove()) for(const col of grid) for(const b of col){const k=Math.random()*5|0; b.userData.k=k; b.material=templates[k].material}}
+function showPlant(){
+  plants.forEach((p,i)=>{p.visible=i===stage; p.position.set(0,.03,.15)}); plants[stage].userData.t=0;
+}
+function hud(){
+  $('lvl').textContent=level; $('moves').textContent=moves; $('stage').textContent=STAGES[stage];
+  $('fill').style.width=Math.min(100,got/goal*100)+'%'; $('count').textContent=Math.min(got,goal)+' / '+goal;
+}
+function newLevel(){
+  board.clear(); dying.length=0; grid=[]; moves=22; got=0; stage=0; goal=Math.min(90,60+(level-1)*6);
+  for(let c=0;c<N;c++){grid[c]=[]; for(let r=0;r<N;r++) grid[c][r]=makeBall(c,r,r+N)}
+  ensureMove(); showPlant(); hud(); $('end').classList.remove('on'); busy=false;
+}
+function finish(win){
+  busy=true;
+  $('endTitle').textContent=win?'Цветок вырос!':'Ходы закончились';
+  $('endText').textContent=win?'Осталось ходов: '+moves:'Собрано '+got+' из '+goal;
+  $('next').textContent=win?'Следующий уровень':'Ещё раз';
+  $('next').onclick=()=>{if(win) level++; newLevel()};
+  setTimeout(()=>$('end').classList.add('on'),700);
+}
+function tap(c,r){
+  if(busy) return false;
+  const list=group(c,r);
+  if(list.length<2){grid[c][r].userData.shake=.3; return false}
+  moves--; got+=list.length;
+  for(const [a,b] of list){const m=grid[a][b]; m.material=m.material.clone(); m.material.emissive.copy(m.material.color);
+    m.material.transparent=true; dying.push({m,t:0}); grid[a][b]=null}
+  for(let a=0;a<N;a++){
+    const keep=grid[a].filter(Boolean), gap=N-keep.length;
+    for(let i=0;i<gap;i++) keep.push(makeBall(a,keep.length,N+i));
+    grid[a]=keep;
+  }
+  ensureMove();
+  const s=Math.min(3,Math.floor(got/goal*3)); if(s!==stage){stage=s; showPlant()}
+  hud();
+  if(got>=goal) finish(true); else if(moves===0) finish(false);
+  return true;
+}
 const bytes=Uint8Array.from(atob('__GLB__'),ch=>ch.charCodeAt(0));
 new GLTFLoader().parse(bytes.buffer,'',gltf=>{
-  scene.add(gltf.scene);
+  scene.add(gltf.scene); gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true}});
   for(const o of [...gltf.scene.children]){
-    o.userData={y:o.position.y,s:o.scale.x,t:9};
-    if(o.name.startsWith('Ball_')) balls.push(o);
-    if(o.name.startsWith('Plant_')) plants.push(o);
-    if(o.name==='Pond_Water'){
-      o.visible=false;
+    if(o.name.startsWith('Ball_')){const m=o.isMesh?o:o.getObjectByProperty('isMesh',true);
+      templates[NAMES.indexOf(o.name.slice(5))]=new THREE.Mesh(m.geometry,m.material); gltf.scene.remove(o)}
+    else if(o.name.startsWith('Cloud')) gltf.scene.remove(o);
+    else if(o.name.startsWith('Plant_')){o.userData={t:9,s:o.scale.x*1.5}; plants.push(o)}
+    else if(o.name==='Pond_Water'){o.visible=false;
       const m=new Reflector(new THREE.CircleGeometry(.66,48),{textureWidth:512,textureHeight:512,color:0x7fa6b0,clipBias:.003});
-      m.rotation.x=-Math.PI/2; m.scale.y=.8; m.position.copy(o.position); m.position.y+=.012; scene.add(m);
-    }
+      m.rotation.x=-Math.PI/2; m.scale.y=.8; m.position.copy(o.position); m.position.y+=.012; scene.add(m)}
   }
   plants.sort((a,b)=>a.name.localeCompare(b.name));
-  const b=document.getElementById('start'); b.disabled=false; b.textContent='Играть';
-},e=>{document.getElementById('start').textContent='Ошибка загрузки';console.error(e)});
-document.getElementById('start').onclick=()=>document.getElementById('splash').classList.add('off');
-document.getElementById('home').onclick=home;
-// одна грядка: росток → листья → бутон → цветок
-document.getElementById('grow').onclick=e=>{
-  stage=(stage+1)%5;
-  plants.forEach((p,i)=>{p.userData.home??=p.position.clone(); p.visible=stage===4||i===stage; p.position.copy(p.userData.home);
-    if(stage<4&&i===stage){p.position.set(0,p.userData.home.y,.15); p.userData.t=0}});
-  e.target.textContent=['Росток → дальше','Листья → дальше','Бутон → дальше','Цветок → все стадии','Вырастить'][stage];
-};
-const ray=new THREE.Raycaster(); let down;
-renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
-renderer.domElement.addEventListener('pointerup',e=>{
-  if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8) return;
+  ready=true; newLevel(); busy=true;
+  $('start').disabled=false; $('start').textContent='Играть';
+},e=>{$('start').textContent='Ошибка загрузки';console.error(e)});
+$('start').onclick=()=>{$('splash').classList.add('off'); newLevel()};
+const ray=new THREE.Raycaster();
+renderer.domElement.addEventListener('pointerdown',e=>{
+  if(!ready) return;
   ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera);
-  const hit=ray.intersectObjects(balls,true)[0]; if(hit){let o=hit.object; while(!balls.includes(o)) o=o.parent; o.userData.t=0}
+  const hit=ray.intersectObjects(grid.flat(),false)[0]; if(!hit) return;
+  for(let c=0;c<N;c++){const r=grid[c].indexOf(hit.object); if(r>=0){tap(c,r); return}}
 });
+window.__game={tap,group,state:()=>({level,moves,got,goal,stage,busy,N})};
 const clock=new THREE.Clock();
 renderer.setAnimationLoop(()=>{
   const dt=Math.min(clock.getDelta(),.05);
-  for(const o of balls){const u=o.userData; u.t+=dt; const k=Math.max(0,1-u.t/.8);
-    o.position.y=u.y+Math.abs(Math.sin(u.t*9))*k*.6; o.traverse(m=>{if(m.isMesh){m.material.emissive.copy(m.material.color); m.material.emissiveIntensity=k*1.4}})}
+  grid.forEach((col,c)=>col.forEach((m,r)=>{if(!m) return; const u=m.userData, t=pos(c,r);
+    if(m.position.y>t.y+.001){u.v+=cell*60*dt; m.position.y=Math.max(t.y,m.position.y-u.v*dt)} else {m.position.y=t.y; u.v=0}
+    u.shake=Math.max(0,u.shake-dt); m.position.x=t.x+Math.sin(u.shake*60)*u.shake*cell*.25}));
+  for(let i=dying.length-1;i>=0;i--){const d=dying[i]; d.t+=dt*4; d.m.scale.setScalar(cell*.92*(1+d.t*.5));
+    d.m.material.opacity=1-d.t; d.m.material.emissiveIntensity=d.t*2; d.m.position.z=.2;
+    if(d.t>=1){board.remove(d.m); d.m.material.dispose(); dying.splice(i,1)}}
   for(const p of plants){const u=p.userData; u.t+=dt; const x=Math.min(1,u.t/.5); p.scale.setScalar(u.s*(x<1?.3+.7*x+Math.sin(x*Math.PI)*.18:1))}
-  controls.update(); composer.render();
+  composer.render();
 });
 </script></body></html>
