@@ -12,15 +12,14 @@ def box(c,s,m):
 def cyl(c,r1,r2,h,m,seg=16,rot=None,smooth=False):
     bm=bmesh.new(); bmesh.ops.create_cone(bm,cap_ends=True,segments=seg,radius1=r1,radius2=r2,depth=h)
     bm.transform(Matrix.LocRotScale(Vector(c),rot,Vector((1,1,1)))); return obj('c',bm,m,smooth)
-def onion(x,y,z,r):
-    return [ico('d',(x,y,z+r*.75),(r,r,r*.9),'Dome_Green',3), cyl((x,y,z+r*1.85),r*.25,0,r*.8,'Dome_Green'), ico('g',(x,y,z+r*2.35),(r*.14,)*3,'Gold',1)]
 def windows(x,y,z0,n,step,w=.09):
     return [box((x,y,z0+i*step),(w,.03,w*1.6),'Roof_Dark') for i in range(n)]
 out={}
-# Мюнхен: Фрауэнкирхе
-p=[box((0,.25,.6),(1.0,.6,1.2),'Brick_Red'), cyl((0,.25,1.4),.56,0,.55,'Roof_Orange',4,Matrix.Rotation(math.pi/4,3,'Z').to_quaternion())]
-for x in (-.4,.4):
-    p+=[box((x,-.1,1.05),(.42,.42,2.1),'Brick_Red'), cyl((x,-.1,2.16),.24,.24,.14,'Wall_Cream',8)]+onion(x,-.1,2.2,.24)+windows(x,-.32,.7,4,.38)
+# Мюнхен: Олимпийская башня и шатровая крыша Олимпиапарка
+p=[cyl((.2,.1,1.2),.13,.08,2.4,'Wall_Cream',12), cyl((.2,.1,1.75),.34,.34,.14,'Granite',20), cyl((.2,.1,1.92),.25,.2,.12,'Roof_Dark',20),
+   cyl((.2,.1,2.12),.29,.29,.07,'Wall_White',20), cyl((.2,.1,2.62),.045,.035,.5,'Wall_White',8), cyl((.2,.1,3.02),.025,.01,.35,'Steel_Red',8)]
+for x,h in [(-.75,.85),(-.35,.6)]:
+    p+=[cyl((x,0,h/2),.025,.02,h,'Granite',8), cyl((x,0,h*.72),.48,.02,h*.45,'Wall_White',8)]
 out['City_Munich']=p
 # Варшава: Дворец культуры и науки
 p=[box((0,0,.3),(1.5,.6,.6),'Wall_Cream')]
@@ -46,11 +45,13 @@ for k in range(12):
 for x in (-.7,.7): p.append(tube('leg',[(x,.12,0),(0,.08,Z)],.055,.045,'Steel_Red',6))
 p.append(cyl((0,0,Z),.13,.13,.16,'Gold',12,face))
 out['City_Vienna']=p
-# Пассау: собор Св. Стефана и три реки
-p=[box((0,.2,.55),(1.1,.5,1.1),'Wall_White'), box((0,.2,1.18),(1.14,.54,.16),'Roof_Orange')]
-for x in (-.5,.5): p+=[box((x,-.05,.85),(.36,.36,1.7),'Wall_White')]+onion(x,-.05,1.7,.22)+windows(x,-.245,.55,3,.38)
-p+=[cyl((0,.2,1.5),.3,.3,.5,'Wall_White',8)]+onion(0,.2,1.75,.34)
-for y,m in [(-.5,'River_Blue'),(-.64,'Dome_Green'),(-.78,'Roof_Dark')]: p.append(box((0,y,.05),(1.9,.13,.04),m))  # Дунай, Инн, Ильц
+# Пассау: крепость Фесте Оберхаус на холме и три реки
+p=[cyl((0,.2,.3),.95,.7,.6,'Needle_Dark',10), box((0,.2,.95),(1.3,.45,.7),'Wall_White'), box((0,.2,1.36),(1.36,.5,.14),'Roof_Orange')]
+for x,h in [(-.68,1.2),(.68,1.45)]:
+    p+=[cyl((x,.15,.5+h/2),.2,.2,h,'Wall_White',10), cyl((x,.15,.5+h+.2),.27,0,.42,'Roof_Orange',10)]
+p+=[box((.1,.2,1.55),(.34,.34,.55),'Wall_Cream'), cyl((.1,.2,2.02),.28,0,.4,'Roof_Dark',4)]
+for x in (-.36,-.12,.12,.36): p+=windows(x,-.04,.95,1,.3,.09)
+for y,m in [(-.72,'River_Blue'),(-.85,'Dome_Green'),(-.98,'Roof_Dark')]: p.append(box((0,y,.05),(1.9,.11,.04),m))  # Дунай, Инн, Ильц
 out['City_Passau']=p
 # Фрайунг-Графенау: башня тропы по кронам (Нойшёнау), гранит и ели
 p=[]
